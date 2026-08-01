@@ -1,0 +1,178 @@
+# BetterSearch — example configuration.
+#
+# Copy to `bettersearch.toml` (next to BetterSearch.exe, or in the app-data
+# directory) and replace the placeholder suppliers with real ones. The real
+# file is gitignored: the endpoints it describes belong to login-gated dealer
+# portals and do not belong in a public repository.
+#
+# NO CREDENTIALS GO IN THIS FILE OR IN THE REAL ONE. Passwords live in the OS
+# keyring (Windows Credential Manager) and are collected by the application's
+# Accounts dialog on first run.
+#
+# Regexes use TOML *literal* strings (single quotes) so backslashes are not
+# treated as escape sequences.
+
+[app]
+user_agent = "BetterSearch/2.0 (internal tool)"   # honest UA; identify the tool
+request_timeout = 10.0         # seconds, per request; providers may override
+inter_page_delay = 0.3         # polite pause between paged fetches
+max_requests_per_search = 5    # hard cap per provider per search; logins count
+search_debounce_seconds = 1.0  # minimum gap between searches
+max_results_displayed = 50
+log_level = "INFO"
+
+[ranking]
+token_present_threshold = 85   # partial_ratio needed to call a query term "present"
+min_token_length        = 3    # shorter tokens match everything; ignore them
+part_number_min_length  = 4    # below this, a token is not treated as a part number
+exact_part_confidence_floor = 90.0
+stop_words = ["the", "and", "for", "with", "from", "any", "all", "new"]
+
+[ranking.weights]
+# Must be tuned together; they are applied to 0-100 component scores and are
+# expected to sum to 1.0.
+title_fuzz     = 0.45   # fuzzy match of the query against the product title
+part_number    = 0.30   # exact or partial match against the result's part number
+token_coverage = 0.15   # share of query terms literally present in the text
+cross_source   = 0.10   # bonus when both suppliers returned the same part
+
+[ranking.penalty]
+# The AND-semantics penalty: final = blend * (floor + span * coverage).
+# `coverage` is the fraction of meaningful query terms found in the result.
+# Raise `floor` to be more forgiving of partial matches; lower it to be
+# stricter. floor + span should equal 1.0 so a full match is unpenalised.
+floor = 0.35
+span  = 0.65
+
+[merge]
+title_similarity_threshold = 92    # only consulted when a result has no part number
+require_same_manufacturer  = true  # never fuzzy-merge across manufacturers
+
+
+# ---------------------------------------------------------------------------
+# Provider: an e-commerce storefront that renders results as HTML product
+# tiles. Use kind = "html_tiles".
+# ---------------------------------------------------------------------------
+[providers.supplier_a]
+kind             = "html_tiles"
+display_name     = "Supplier A"
+credential_label = "Supplier A — your personal login"
+enabled          = true
+base_url         = "https://example-supplier-a.invalid"
+request_timeout  = 20.0   # override the global timeout for a slow site
+
+# The search endpoint. `query_param` names the field the query goes in;
+# `search_params` are constants sent with every search.
+search_url    = "https://example-supplier-a.invalid/search"
+query_param   = "SearchTerm"
+search_params = { ajax = "true", ResultType = "Products" }
+
+# Over-fetch. Set max_pages > 1 for a site whose search ORs the query terms:
+# pull a wide candidate pool and let the local ranker supply the precision.
+max_pages           = 3
+page_url_template   = "https://example-supplier-a.invalid/filter/{page}"
+page_param          = "PageNumber"
+page_start          = 0
+page_size_param     = "PageSize"
+page_size_default   = 12
+page_size_overfetch = 48    # 0 disables the wide-page attempt
+page_params         = { SortBy = "relevance", ViewType = "2" }
+part_query_variant  = true  # also search any part-number-looking token on its own
+
+# Over-fetch strategies, tried in order until one produces tiles. Any strategy
+# returning zero tiles is abandoned at once rather than retried page by page —
+# an endpoint that answered with nothing parseable will not answer differently
+# on page two, and walking it anyway costs requests for no results.
+#
+#   search_page_size — ask the page-one endpoint for a bigger page (1 request)
+#   search_paged     — page through the page-one endpoint
+#   filter_paged     — use the separate endpoint the site's pagination links use
+#
+# Order matters: put the endpoint you know returns parseable results first.
+overfetch_strategies = ["search_page_size", "search_paged", "filter_paged"]
+
+# Authentication. Field names come from a capture of a real sign-in; the
+# values never appear here.
+login_page_url        = "https://example-supplier-a.invalid/login"
+login_post_url        = "https://example-supplier-a.invalid/account/process-login"
+login_user_field      = "LoginForm_User"
+login_password_field  = "LoginForm_Password"
+login_csrf_field      = "CsrfToken"   # scraped from the login page each time; omit if unused
+login_extra_fields    = { TargetPage = "Home", submit = "Login" }
+logged_out_markers    = ["LoginForm_Password"]   # a response containing this is a login page
+logged_in_markers     = ["/logout"]              # confirms a successful login
+challenge_markers     = ["login.microsoftonline.com", "accounts.google.com/o/oauth2"]
+
+# Parsing. Verify every one of these against a saved fixture.
+tile_selector         = ".product-list-item"
+title_selector        = "a.product-title"
+description_selector  = ".product-description"
+price_selector        = ".current-price"
+manufacturer_selector = ".product-logo img"       # manufacturer read from the logo's alt text
+sku_input_name        = "hiddenSku"               # preferred source for the part number
+sku_url_regex         = '-id([A-Za-z0-9]+)-product'   # fallback: part number in the URL slug
+result_count_regex    = '([\d,]+)\s+Results?\b'   # note the optional plural: "1 Result"
+search_parameter_name     = "SearchParameter"     # omit both if the site needs no filter expression
+search_parameter_template = "&@QueryTerm={query}"
+
+# Optional per-result enrichment, fetched on demand only.
+inventory_url_template = "https://example-supplier-a.invalid/stock?sku={sku}"
+
+
+# ---------------------------------------------------------------------------
+# Provider: a site that renders results client-side from JSON embedded in a
+# script tag. Parse the JSON, never the markup. Use kind = "embedded_json".
+# ---------------------------------------------------------------------------
+[providers.supplier_b]
+kind             = "embedded_json"
+display_name     = "Supplier B"
+credential_label = "Supplier B — branch login"
+enabled          = true
+base_url         = "https://example-supplier-b.invalid"
+
+search_url    = "https://example-supplier-b.invalid/search"
+query_param   = "partid"
+search_params = { mode = "combined", photo = "N" }
+
+max_pages  = 1          # this kind of source is usually precise enough for one page
+page_param = "whichpage"
+page_start = 1
+
+# Search modes. Some sites' search boxes have a mode dropdown where the modes
+# hit DIFFERENT INDEXES — one for part/model numbers, one for descriptive
+# keywords. Sending prose to a part-number index returns nothing at all, so
+# check for a mode selector before assuming one endpoint does both. When these
+# are set, the provider picks the mode from the query's shape and runs both for
+# a query that mixes a part number with words. Omit them for a single-mode site.
+mode_param   = "searchchoice"
+mode_part    = "combined"   # the "Part or Model" mode
+mode_keyword = "keyopt"     # the "Keyword" mode
+
+# A string present on this site's pages whether or not the search matched.
+# Lets the provider distinguish "no results" from "the parser is broken",
+# instead of warning about changed markup every time a query finds nothing.
+page_marker = "name=\"partid\""
+
+login_page_url       = "https://example-supplier-b.invalid/login"
+login_post_url       = "https://example-supplier-b.invalid/auth/login"
+login_user_field     = "loginId"
+login_password_field = "password"
+login_extra_fields   = { terms_accepted = "Y" }
+# Maps a login form field to a NON-SECRET value collected in the Accounts
+# dialog — e.g. a display name some portals want alongside the password.
+login_prompt_fields  = { displayname = "display_name" }
+logged_out_markers   = ['name="loginId"']
+logged_in_markers    = ["/logout"]
+challenge_markers    = ['name="g-recaptcha-response"', "login.microsoftonline.com"]
+
+# Parsing.
+json_marker          = "searchInfo"    # a key unique to the results payload
+items_key            = "parts"         # the array of results within it
+product_url_template = "https://example-supplier-b.invalid/catalog/product/{slug}"
+fields = { part_number = "pid", description = "description", manufacturer = "manu_name", slug = "slug", photos = "photos" }
+
+# Cross-reference / supersedes table on a product page. These are the table's
+# HEADER LABELS, not CSS selectors: header text is user-visible and stable,
+# class names are generated and change on every restyle. Fetched on demand
+# when a result row is expanded, never in bulk. Omit to disable.
+xref_headers = ["part", "description", "stock"]

@@ -1,0 +1,65 @@
+# ---------------------------------------------------------------------------
+# Anything describing the real suppliers stays out of the repository.
+#
+# These are login-gated dealer portals. Publishing their endpoint paths, DOM
+# selectors, login field names or captured responses would hand out a map of
+# two private systems. The repo ships config.example.toml, which has the same
+# structure with placeholder suppliers, so the architecture is legible without
+# publishing either portal's internals.
+# ---------------------------------------------------------------------------
+bettersearch.toml
+tests/fixtures/
+*.har
+
+# Loose response captures and the recon notes — same reasoning. These name the
+# real endpoints, parameters and selectors.
+uri_*.html
+neuco_*.html
+neuco_*.json
+phase0_findings.md
+bettersearch_v2_handoff_prompt.md
+
+# Credentials are never in a file anywhere — they live in the OS keyring — but
+# these are belt and braces.
+accounts.json
+*.cookies
+secrets.*
+
+# Local runtime artifacts
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.log
+*.log.*
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.venv
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# PyInstaller
+build/
+dist/
+*.manifest
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Old v1 code and tests that embed portal response shapes stay local.
+legacy/
+tests/test_parsers.py
+tests/test_overfetch.py
